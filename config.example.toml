@@ -93,6 +93,17 @@ api_url = "https://whatpulse.org/api/v1"
 poll_interval_seconds = 180
 cache_ttl_seconds = 300
 
+# WPNEW stats API: public, read-only, free, no key. The hourly WPNEW importer already stores the whole team,
+# so !wpstats / !wptop / !wpuser / !wpteam need no WhatPulse API budget. Reachable over HTTPS only.
+# Override the URL with WPNEW_API_URL in .env. Falls back to the direct WhatPulse API above when unreachable.
+[wpnew_api]
+enabled = true
+base_url = "https://www.grandmasg.nl/WPNEW/API"
+# Default subteam tag for !wpstats / !wptop ("" = derived from team_name, "-" = everyone)
+team = ""
+cache_ttl_seconds = 300   # the server data changes hourly; minimum 60
+timeout_seconds = 8
+
 # Local AI / LLM Settings (OpenAI-compatible endpoint, e.g., FlashML, Ollama, LocalAI)
 [ai]
 base_url = "http://127.0.0.1:1919/v1"

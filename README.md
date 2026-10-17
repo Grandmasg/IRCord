@@ -147,9 +147,14 @@ All commands accept either an exclamation mark (`!`) or a period (`.`) by defaul
 | **Classic Minigames** | `!roulette` | Russian roulette with a 6-chamber revolver. *CLICK*... safe! On *BANG!* 💥 you get kicked! | `!roulette` |
 | | `!8ball <question>` | Ask advice from the classic Magic 8-Ball. | `!8ball Will we win tonight?` |
 | | `!roll [NdM\|d20\|2d6]` | Rolls dice with individual roll breakdown and total sum. | `!roll`, `!roll 2d6`, `!roll d20` |
+| | `!roll vs bot [NdM]`, `!dice vs bot` | Duel against the bot: both roll, the highest total wins. | `!roll vs bot`, `!dice vs bot 2d6` |
 | | `!flip`, `!coin` | Flips a coin (Heads or Tails). | `!flip` |
 | | `!choose <a \| b \| c>` | Randomly selects one choice from multiple options. | `!choose Pizza \| Sushi \| Burgers` |
 | **WhatPulse** | `!wp`, `!whatpulse` | Team or user keystrokes and click stats. Link nick with `!wp link`. | `!wp`, `!wp Alice`, `!wp link Alice` |
+| | `!wpstats [daily\|weekly\|monthly\|yearly] [team]` | Team totals and top 3 from the free WPNEW stats API (no WhatPulse key needed). Without a period: all-time totals. | `!wpstats`, `!wpstats weekly deapen` |
+| | `!wptop [metric] [period] [team]` | Top 5 members by `keys`, `clicks`, `scrolls`, `download`, `upload`, `uptime` or `distance`. | `!wptop`, `!wptop clicks monthly` |
+| | `!wpuser <name>` | All-time stats and ranks of one WhatPulse user. | `!wpuser bogy` |
+| | `!wpteam [period] [subteam]` | Without arguments: WhatPulse team rank (cached one hour server-side). With a period and/or subteam: its totals and rank among our subteams. | `!wpteam`, `!wpteam weekly deapen` |
 | **AI Suite** | `!ai` | Ask a question to the local FreeToken LLM with channel context. | `!ai Explain monads simply.` |
 | | `!ai models` | Displays the active model and all available models on the local AI server. | `!ai models` |
 | | `!ai model <name>` | **(Admin/Operator only)** Dynamically switch the active AI model without restart. | `!ai model qwen2.5-coder` |
@@ -188,6 +193,7 @@ All commands accept either an exclamation mark (`!`) or a period (`.`) by defaul
 | **Slap** | `!slap`, `!mep` | Classic IRC trout slap with platform-appropriate formatting. | `!slap Bot` |
 | **Quotes** | `!quote`, `!q` | Save and retrieve memorable channel quotes. | `!quote add <text>`, `!quote random` |
 | **Karma** | `!karma`, `++`, `--` | Tracks karma scores for subjects and nicknames. | `rust++`, `bugs--`, `!karma rust` |
+| | `!karma top` | Top 5 karma ranking (same as `!top`). | `!karma top` |
 | **Poll** | `!poll` | Interactive multi-choice channel poll. | `!poll Pizza tonight? \| Yes \| No` |
 | **Remind** | `!remind`, `!reminder`, `!remindme` | Sets a timer reminder. | `!remind 10m Check server backup!` |
 | **Alias** | `!alias` | Custom channel alias management. | `!alias add docs https://rust-lang.org` |
@@ -218,6 +224,7 @@ All commands accept either an exclamation mark (`!`) or a period (`.`) by defaul
 | **Media** | `!img <url>`, `!upload <url>` | IRC → Discord: shows an image embed, or uploads a file (max. 8 MB; executables and HTML are refused). | `!img https://example.com/cat.png` |
 | **Track** | `!track <word>`, `!track list`, `!untrack <word>` | Private-message alert when a new RSS article contains your keyword (max. 10 per user, IRC only). | `!track rust` |
 | **Stats** | `!peak` | Busiest day in the channel (most unique chatters / most messages), derived from the chat log. | `!peak` |
+| | `!stats [nick]` | Personal chat statistics with rank per counter: words, chars, lines, modes, joins, parts, quits, nicks, actions, kicks, kicked, topics, smiles, swears. Words, chars, lines and actions are taken over from the chat log once; the rest counts from the moment this version runs. | `!stats`, `!stats Alice` |
 | **URL Titler** | *Automatic* | Detects URLs in chat and posts page `<title>` previews. | `https://github.com/...` |
 | **Safety** | *Automatic* | Detects and warns when someone accidentally leaks API keys or tokens. | — |
 | **Reactions** | *Automatic* | Responds to specific community keywords and greetings. | — |
@@ -326,6 +333,13 @@ team_name = "Deapen"
 api_url = "https://whatpulse.org/api/v1" # See https://whatpulse.org/help/api/web/intro
 poll_interval_seconds = 180
 cache_ttl_seconds = 300
+
+[wpnew_api]                     # free public stats API, no key; falls back to the direct WhatPulse API if unreachable
+enabled = true
+base_url = "https://www.grandmasg.nl/WPNEW/API" # or WPNEW_API_URL in .env; IRCord needs HTTPS access to it
+team = ""                       # default subteam tag ("" = from team_name, "-" = everyone)
+cache_ttl_seconds = 300
+timeout_seconds = 8
 
 [ai]
 base_url = "http://127.0.0.1:1919/v1"

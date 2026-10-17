@@ -19,7 +19,7 @@ impl Plugin for HelpPlugin {
                 • 🧠 \x02AI & Taal:\x02 !ai, !rephrase, !tr, !lang\n\
                 • 🌦️ \x02Weer & Tijd:\x02 !weer, !regen, !tijd, !countdown, !kerst, !weekend, !convert, !timer, !pick\n\
                 • 🎮 \x02Spel & Fun:\x02 !roulette, !8ball, !roll, !flip, !choose, !slap\n\
-                • 👤 \x02Profiel & Stats:\x02 !profiel, !top, !karma, !whatpulse, !birthday, !seen, !afk\n\
+                • 👤 \x02Profiel & Stats:\x02 !profiel, !top, !karma, !stats, !whatpulse, !wpstats, !wptop, !wpuser, !wpteam, !birthday, !seen, !afk\n\
                 • 🛡️ \x02Moderatie:\x02 !kick, !ban, !kb, !op, !deop, !voice, !devoice, !topic\n\
                 • ℹ️ \x02Info & Web:\x02 !wiki, !define, !google, !youtube, !crypto, !urban, !mc, !postcode, !ipinfo, !domein, !qr, !short, !xkcd, !joke, !grap\n\
                 • ⚙️ \x02Systeem:\x02 !status, !uptime, !peak, !errors, !sysadmin, !tech, !poll, !remind, !timer, !tell, !track, !plugin, !img, !upload, !calc, !chatzoek, !backup, !export\n\

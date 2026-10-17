@@ -146,9 +146,14 @@ Alle commando's werken standaard met zowel een uitroepteken (`!`) als een punt (
 | **Klassieke Minigames** | `!roulette` | Russisch roulette met een 6-schots revolver. *KLIK*... leeg! Bij *BANG!* 💥 word je gekickt! | `!roulette` |
 | | `!8ball <vraag>` | Vraag advies aan de legendarische Magic 8-Ball. | `!8ball Gaan we vanavond winnen?` |
 | | `!roll [NdM\|d20\|2d6]` | Werpt dobbelstenen met individuele worpen en het totaal. | `!roll`, `!roll 2d6`, `!roll d20` |
+| | `!roll vs bot [NdM]`, `!dice vs bot` | Duel tegen de bot: beiden gooien, het hoogste totaal wint. | `!roll vs bot`, `!dice vs bot 2d6` |
 | | `!flip`, `!munt` | Werpt een munt op (Kop of Munt). | `!flip` |
 | | `!choose <a \| b \| c>` | Laat de bot willekeurig kiezen uit meerdere opties. | `!choose Pizza \| Sushi \| Friet` |
 | **WhatPulse** | `!wp`, `!whatpulse` | Haalt team- of individuele statistieken op van WhatPulse. Koppel nicks via `!wp link`. | `!wp`, `!wp Gebruiker`, `!wp link Gebruiker` |
+| | `!wpstats [daily\|weekly\|monthly\|yearly] [team]` | Teamtotalen en top 3 uit de gratis WPNEW-statistiek-API (geen WhatPulse-sleutel nodig). Zonder periode: totalen over alle tijd. | `!wpstats`, `!wpstats weekly deapen` |
+| | `!wptop [metric] [periode] [team]` | Top 5 leden op `keys`, `clicks`, `scrolls`, `download`, `upload`, `uptime` of `distance`. | `!wptop`, `!wptop clicks monthly` |
+| | `!wpuser <naam>` | Totaalstatistieken en ranks van één WhatPulse-gebruiker. | `!wpuser bogy` |
+| | `!wpteam [periode] [subteam]` | Zonder argumenten: WhatPulse-teamrank (een uur gecachet aan serverzijde). Met periode en/of subteam: de totalen en de rank onder onze subteams. | `!wpteam`, `!wpteam weekly deapen` |
 | **AI Suite** | `!ai` | Stelt een vraag aan de lokale FreeToken LLM met kanaalcontext. | `!ai Leg uit wat een monad is.` |
 | | `!ai models` | Toont het actieve model en alle beschikbare modellen op de lokale AI-server. | `!ai models` |
 | | `!ai model <naam>` | **(Admin/Operator only)** Wisselt direct live het actieve AI-model zonder herstart. | `!ai model qwen2.5-coder` |
@@ -178,6 +183,7 @@ Alle commando's werken standaard met zowel een uitroepteken (`!`) als een punt (
 | **Slap** | `!slap`, `!mep` | De klassieke IRC forel-slap in moderne stijl. | `!slap Botje` |
 | **Quotes** | `!quote`, `!q` | Bewaar en herinner legendarische kanaalquotes. | `!quote add <tekst>`, `!quote random` |
 | **Karma** | `!karma`, `++`, `--` | Houd karma-scores bij voor onderwerpen en nicks. | `rust++`, `bugs--`, `!karma rust` |
+| | `!karma top` | Top 5 karma-ranglijst (gelijk aan `!top`). | `!karma top` |
 | **Poll** | `!poll` | Start een interactieve kanaalpeiling met meerkeuzeopties. | `!poll Pizza vanavond? \| Ja \| Nee` |
 | **Remind** | `!remind`, `!reminder`, `!remindme` | Stelt een timer-herinnering in. | `!remind 10m Pizza uit de oven!` |
 | **Alias** | `!alias` | Beheer aangepaste kanaal-aliassen. | `!alias add docs https://rust-lang.org` |
@@ -217,6 +223,7 @@ Alle commando's werken standaard met zowel een uitroepteken (`!`) als een punt (
 | **Media** | `!img <url>`, `!upload <url>` | IRC → Discord: toont een afbeelding-embed of uploadt een bestand (max. 8 MB; uitvoerbare bestanden en HTML worden geweigerd). | `!img https://example.com/kat.png` |
 | **Track** | `!track <woord>`, `!track list`, `!untrack <woord>` | Privébericht zodra een nieuw RSS-artikel jouw trefwoord bevat (max. 10 per gebruiker, alleen IRC). | `!track rust` |
 | **Stats** | `!peak` | Drukste dag in het kanaal (meeste unieke chatters / meeste berichten), afgeleid uit het chatlogboek. | `!peak` |
+| | `!stats [nick]` | Persoonlijke chatstatistieken met rang per teller: woorden, tekens, regels, modes, joins, parts, quits, nicks, actions, kicks, kicked, topics, smiles, swears. Woorden, tekens, regels en actions worden eenmalig uit de chatlog overgenomen; de rest telt vanaf het moment dat deze versie draait. | `!stats`, `!stats Gebruiker` |
 | **URL Titler (Passief)** | *Automatisch* | Detecteert URL's in chat en toont direct de `<title>` van de pagina. | `https://github.com/...` |
 | **Safety (Passief)** | *Automatisch* | Waarschuwt direct wanneer iemand per ongeluk API keys of tokens lekt. | — |
 | **Reactions (Passief)**| *Automatisch* | Reageert op specifieke trefwoorden en begroetingen. | — |
@@ -341,6 +348,13 @@ team_name = "Deapen"
 api_url = "https://whatpulse.org/api/v1" # Zie https://whatpulse.org/help/api/web/intro
 poll_interval_seconds = 180
 cache_ttl_seconds = 300
+
+[wpnew_api]                     # gratis publieke statistiek-API, geen sleutel; valt terug op de directe WhatPulse API
+enabled = true
+base_url = "https://www.grandmasg.nl/WPNEW/API" # of WPNEW_API_URL in .env; IRCord heeft HTTPS-toegang nodig
+team = ""                       # standaard subteam-tag ("" = afgeleid van team_name, "-" = iedereen)
+cache_ttl_seconds = 300
+timeout_seconds = 8
 
 [ai]
 base_url = "http://127.0.0.1:1919/v1"

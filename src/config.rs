@@ -9,6 +9,8 @@ pub struct Config {
     #[serde(default)]
     pub channels: Vec<ChannelMapping>,
     pub whatpulse: WhatPulseConfig,
+    #[serde(default)]
+    pub wpnew_api: WpnewApiConfig,
     pub ai: AiConfig,
     pub moderation: ModerationConfig,
     #[serde(default)]
@@ -260,6 +262,50 @@ fn default_wp_poll_interval() -> u64 {
 
 fn default_wp_cache_ttl() -> u64 {
     300
+}
+
+/// Public read-only WPNEW stats API (hourly WhatPulse snapshots of the whole team); no key needed.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WpnewApiConfig {
+    #[serde(default = "default_wpnew_enabled")]
+    pub enabled: bool,
+    #[serde(default = "default_wpnew_base_url")]
+    pub base_url: String,
+    /// Default subteam tag for !wpstats / !wptop (empty = derived from [whatpulse] team_name; "-" = everyone).
+    #[serde(default)]
+    pub team: String,
+    #[serde(default = "default_wpnew_cache_ttl")]
+    pub cache_ttl_seconds: u64,
+    #[serde(default = "default_wpnew_timeout")]
+    pub timeout_seconds: u64,
+}
+
+fn default_wpnew_enabled() -> bool {
+    true
+}
+
+fn default_wpnew_base_url() -> String {
+    "https://www.grandmasg.nl/WPNEW/API".to_string()
+}
+
+fn default_wpnew_cache_ttl() -> u64 {
+    300
+}
+
+fn default_wpnew_timeout() -> u64 {
+    8
+}
+
+impl Default for WpnewApiConfig {
+    fn default() -> Self {
+        Self {
+            enabled: default_wpnew_enabled(),
+            base_url: default_wpnew_base_url(),
+            team: String::new(),
+            cache_ttl_seconds: default_wpnew_cache_ttl(),
+            timeout_seconds: default_wpnew_timeout(),
+        }
+    }
 }
 
 #[allow(dead_code)] // gereserveerde instellingen: nog niet gebruikt
@@ -579,5 +625,18 @@ mod tests {
         let cfg = Config::load_from_str(toml_str).expect("Should parse string successfully");
         assert_eq!(cfg.general.language, "nl");
         assert_eq!(cfg.general.bot_owner_irc_nick, "Admin");
+    }
+
+    #[test]
+    fn wpnew_api_defaults_and_overrides() {
+        let base = test_config("", "");
+        assert!(base.wpnew_api.enabled);
+        assert_eq!(base.wpnew_api.base_url, "https://www.grandmasg.nl/WPNEW/API");
+        assert_eq!(base.wpnew_api.cache_ttl_seconds, 300);
+        let cfg: WpnewApiConfig = toml::from_str("base_url = \"https://example.org/api\"
+team = \"deapen\"").unwrap();
+        assert_eq!(cfg.base_url, "https://example.org/api");
+        assert_eq!(cfg.team, "deapen");
+        assert!(cfg.enabled && cfg.timeout_seconds == 8);
     }
 }
