@@ -14,15 +14,39 @@ fn parse_karma(content: &str) -> Option<(&str, &str)> {
     Some((caps.get(1)?.as_str(), caps.get(2)?.as_str()))
 }
 
+/// Top 5 karma ranking (`!top`, `!top karma`, `!karma top`).
+pub async fn top_line(db: &sqlx::SqlitePool) -> Result<String, sqlx::Error> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        r#"
+        SELECT details, SUM(CASE WHEN action = 'karma_up' THEN 1 WHEN action = 'karma_down' THEN -1 ELSE 0 END) as total
+        FROM audit_log
+        WHERE action IN ('karma_up', 'karma_down')
+        GROUP BY LOWER(details)
+        ORDER BY total DESC
+        LIMIT 5
+        "#,
+    )
+    .fetch_all(db)
+    .await?;
+    if rows.is_empty() {
+        return Ok("🏆 Nog geen karma uitgedeeld in het kanaal. Gebruik 'nick++' om karma te geven!".into());
+    }
+    let items: Vec<String> = rows.into_iter().enumerate().map(|(i, (nick, score))| format!("{}. {} ({:+})", i + 1, nick, score)).collect();
+    Ok(format!("🏆 [Top 5 Karma Ranglijst] {}", items.join(" | ")))
+}
+
 pub struct KarmaPlugin;
 
 #[async_trait]
 impl Plugin for KarmaPlugin {
     fn name(&self) -> &'static str { "karma" }
     fn triggers(&self) -> &[&'static str] { &["karma"] }
-    fn help(&self) -> &'static str { "!karma [nick] - Toont de reputatie van een gebruiker | nick++ of nick--" }
+    fn help(&self) -> &'static str { "!karma [nick] - Toont de reputatie van een gebruiker | !karma top - Top 5 | nick++ of nick--" }
 
     async fn on_command(&self, ctx: &PluginContext, cmd: &CommandEvent) -> Result<Option<String>, Box<dyn std::error::Error + Send + Sync>> {
+        if matches!(cmd.args.trim().to_lowercase().as_str(), "top" | "ranglijst" | "toplijst") {
+            return Ok(Some(top_line(&ctx.db).await?));
+        }
         let target = if cmd.args.trim().is_empty() {
             cmd.author.as_str()
         } else {

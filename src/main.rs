@@ -179,6 +179,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let (outbound_irc_raw_tx, outbound_irc_raw_rx) = mpsc::channel::<String>(128);
     let (discord_post_tx, mut discord_post_rx) = mpsc::channel::<crate::discord::webhook::DiscordPost>(16);
     let (presence_tx, mut presence_rx) = mpsc::channel::<crate::bridge::PresenceEvent>(64);
+    let (stats_tx, mut stats_rx) = mpsc::channel::<crate::bridge::StatEvent>(256);
     let (discord_event_tx, mut discord_event_rx) = mpsc::channel::<crate::bridge::DiscordEvent>(64);
 
     let plugins_info = Arc::new(std::sync::RwLock::new(Vec::new()));
@@ -323,9 +324,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         outbound_irc_raw_rx,
         if cfg.bridge.sync_presence { Some(presence_tx) } else { None },
         shutdown_token.clone(),
-    );
+    )
+    .with_stats(stats_tx);
     tokio::spawn(async move {
         irc_client.run().await;
+    });
+
+    // !stats: joins, parts, kicks, modes, ... per nick bijhouden
+    let stats_pool = pool.clone();
+    tokio::spawn(async move {
+        while let Some(ev) = stats_rx.recv().await {
+            crate::plugins::stats::record_event(&stats_pool, &ev).await;
+        }
     });
 
     // 11. Start optionele Serenity Discord Gateway Client Task
@@ -399,6 +409,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         platform_str,
                         &msg.content,
                     ).await;
+
+                    // A2. Persoonlijke statistieken voor !stats (woorden, regels, actions, smiles, ...)
+                    crate::plugins::stats::record_message(&relay_pool, &msg.author_name, &msg.content).await;
 
                     // B. Voer plugin handlers uit
                     let responses = plugins_clone.dispatch_message(MessageEvent {

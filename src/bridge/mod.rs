@@ -56,6 +56,26 @@ pub enum PresenceEvent {
     },
 }
 
+/// Soort IRC-gebeurtenis die meetelt voor `!stats`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatKind {
+    Join,
+    Part,
+    Quit,
+    Nick,
+    Kick,
+    Kicked,
+    Mode,
+    Topic,
+}
+
+/// Eén IRC-gebeurtenis voor de statistieken: `nick` is degene die het deed (of kreeg, bij `Kicked`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatEvent {
+    pub nick: String,
+    pub kind: StatKind,
+}
+
 /// Gebeurtenissen vanaf Discord die geen gewoon chatbericht zijn.
 #[derive(Debug, Clone)]
 pub enum DiscordEvent {

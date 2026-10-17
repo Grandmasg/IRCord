@@ -1,5 +1,5 @@
 use super::flood::{chunk_irc_message, RaidGuard, TokenBucketLimiter};
-use crate::bridge::{BridgeMessage, Platform, PresenceEvent};
+use crate::bridge::{BridgeMessage, Platform, PresenceEvent, StatEvent, StatKind};
 use crate::config::Config;
 use crate::utils::sanitizer::sanitize_for_irc;
 use std::sync::Arc;
@@ -54,12 +54,46 @@ fn privmsg_text(raw: &str) -> Option<&str> {
     raw.splitn(4, ' ').nth(3).map(|rest| rest.strip_prefix(':').unwrap_or(rest))
 }
 
+/// Vertaalt een ruwe IRC-regel (gesplitst op witruimte) naar statistiekgebeurtenissen voor `!stats`.
+/// Alleen gebeurtenissen van anderen dan de bot zelf, en alleen voor kanalen (`#...`).
+pub fn stat_events(parts: &[&str], bot_nick: &str) -> Vec<StatEvent> {
+    let (Some(prefix), Some(cmd)) = (parts.first(), parts.get(1)) else {
+        return Vec::new();
+    };
+    let Some((who, _)) = prefix.trim_start_matches(':').split_once('!') else {
+        return Vec::new(); // servergebeurtenis, geen gebruiker
+    };
+    let is_bot = |n: &str| n.eq_ignore_ascii_case(bot_nick) || n.eq_ignore_ascii_case(&format!("{bot_nick}_"));
+    let in_channel = |i: usize| parts.get(i).map(|c| c.trim_start_matches(':').starts_with('#')).unwrap_or(false);
+    let mut out = Vec::new();
+    let mut push = |nick: &str, kind: StatKind| {
+        if !nick.is_empty() && !is_bot(nick) {
+            out.push(StatEvent { nick: nick.to_string(), kind });
+        }
+    };
+    match *cmd {
+        "JOIN" if in_channel(2) => push(who, StatKind::Join),
+        "PART" if in_channel(2) => push(who, StatKind::Part),
+        "QUIT" => push(who, StatKind::Quit),
+        "NICK" => push(who, StatKind::Nick),
+        "MODE" if in_channel(2) => push(who, StatKind::Mode),
+        "TOPIC" if in_channel(2) => push(who, StatKind::Topic),
+        "KICK" if in_channel(2) && parts.len() > 3 => {
+            push(who, StatKind::Kick);
+            push(parts[3], StatKind::Kicked);
+        }
+        _ => {}
+    }
+    out
+}
+
 pub struct IrcClient {
     config: Arc<Config>,
     inbound_tx: Sender<BridgeMessage>,
     outbound_rx: Receiver<BridgeMessage>,
     raw_cmd_rx: Receiver<String>,
     presence_tx: Option<Sender<PresenceEvent>>,
+    stats_tx: Option<Sender<StatEvent>>,
     shutdown_token: CancellationToken,
 }
 
@@ -78,8 +112,15 @@ impl IrcClient {
             outbound_rx,
             raw_cmd_rx,
             presence_tx,
+            stats_tx: None,
             shutdown_token,
         }
+    }
+
+    /// Stuurt joins, parts, kicks, modes enz. door naar de `!stats`-teller.
+    pub fn with_stats(mut self, tx: Sender<StatEvent>) -> Self {
+        self.stats_tx = Some(tx);
+        self
     }
 
     pub async fn run(mut self) {
@@ -278,6 +319,12 @@ impl IrcClient {
                         }
                     }
 
+                    if let Some(tx) = self.stats_tx.as_ref() {
+                        for ev in stat_events(&parts, nick) {
+                            let _ = tx.try_send(ev);
+                        }
+                    }
+
                     // Kanaalonderwerp gewijzigd (alleen het TOPIC-commando; het 332-antwoord bij joinen negeren we bewust)
                     if parts.len() > 2 && parts[1] == "TOPIC" {
                         if let (Some(tx), Some(text)) = (self.presence_tx.as_ref(), raw.splitn(4, ' ').nth(3)) {
@@ -457,6 +504,24 @@ impl IrcClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn irc_events_become_stat_events() {
+        let ev = |l: &str| stat_events(&l.split_whitespace().collect::<Vec<_>>(), "IRCordBot");
+        let k = |n: &str, kind| StatEvent { nick: n.into(), kind };
+        assert_eq!(ev(":henk!u@h JOIN :#kanaal"), vec![k("henk", StatKind::Join)]);
+        assert_eq!(ev(":henk!u@h PART #kanaal :tot ziens"), vec![k("henk", StatKind::Part)]);
+        assert_eq!(ev(":henk!u@h QUIT :Ping timeout"), vec![k("henk", StatKind::Quit)]);
+        assert_eq!(ev(":henk!u@h NICK :henkie"), vec![k("henk", StatKind::Nick)]);
+        assert_eq!(ev(":op!u@h MODE #kanaal +o henk"), vec![k("op", StatKind::Mode)]);
+        assert_eq!(ev(":op!u@h TOPIC #kanaal :nieuw"), vec![k("op", StatKind::Topic)]);
+        assert_eq!(ev(":op!u@h KICK #kanaal henk :weg"), vec![k("op", StatKind::Kick), k("henk", StatKind::Kicked)]);
+        // niet meetellen: de bot zelf, servers, privé-modes
+        assert!(ev(":IRCordBot!u@h JOIN :#kanaal").is_empty());
+        assert_eq!(ev(":op!u@h KICK #kanaal IRCordBot :x"), vec![k("op", StatKind::Kick)]);
+        assert!(ev(":irc.server.net MODE #kanaal +n").is_empty());
+        assert!(ev(":henk!u@h MODE henk +i").is_empty());
+    }
 
     #[test]
     fn tags_give_verified_account() {

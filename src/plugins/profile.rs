@@ -38,28 +38,7 @@ impl Plugin for ProfilePlugin {
                 return Ok(Some(format!("📊 \x02[Top 5 Actiefste Chatters]\x02 {}", items.join(" | "))));
             } else {
                 // Standaard: Top Karma
-                let rows: Vec<(String, i64)> = sqlx::query_as(
-                    r#"
-                    SELECT details, SUM(CASE WHEN action = 'karma_up' THEN 1 WHEN action = 'karma_down' THEN -1 ELSE 0 END) as total
-                    FROM audit_log
-                    WHERE action IN ('karma_up', 'karma_down')
-                    GROUP BY LOWER(details)
-                    ORDER BY total DESC
-                    LIMIT 5
-                    "#
-                )
-                .fetch_all(&ctx.db)
-                .await?;
-
-                if rows.is_empty() {
-                    return Ok(Some("🏆 Nog geen karma uitgedeeld in het kanaal. Gebruik 'nick++' om karma te geven!".into()));
-                }
-
-                let items: Vec<String> = rows.into_iter().enumerate().map(|(i, (nick, score))| {
-                    format!("{}. \x02{}\x02 ({:+})", i + 1, nick, score)
-                }).collect();
-
-                return Ok(Some(format!("🏆 \x02[Top 5 Karma Ranglijst]\x02 {}", items.join(" | "))));
+                return Ok(Some(super::karma::top_line(&ctx.db).await?));
             }
         }
 
