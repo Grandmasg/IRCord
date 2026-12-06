@@ -21,6 +21,10 @@ pub const MIN_FOREIGN_CONFIDENCE: f64 = 0.85;
 pub const MIN_FOREIGN_CONFIDENCE_RESIDENT: f64 = 0.95;
 /// Is de kanaaltaal minstens zo waarschijnlijk, dan vertalen we nooit.
 pub const CHANNEL_LANG_VETO: f64 = 0.15;
+/// Is de kanaaltaal vrijwel uitgesloten (onder deze waarde), dan volstaat een lagere zekerheid
+/// voor de andere taal. Korte, simpele zinnen ("Hello how is it today") halen anders nooit 0.85.
+pub const CHANNEL_LANG_RULED_OUT: f64 = 0.10;
+pub const MIN_FOREIGN_CONFIDENCE_RULED_OUT: f64 = 0.60;
 
 fn detector() -> &'static LanguageDetector {
     static DETECTOR: OnceLock<LanguageDetector> = OnceLock::new();
@@ -81,7 +85,12 @@ impl Detection {
 
     /// Overtuigend een andere taal dan de kanaaltaal?
     pub fn is_confidently_foreign(&self, channel: Option<Language>, min_confidence: f64) -> bool {
-        !self.looks_like_channel_language(channel) && self.top_confidence >= min_confidence
+        if self.looks_like_channel_language(channel) {
+            return false;
+        }
+        self.top_confidence >= min_confidence
+            || (self.channel_confidence < CHANNEL_LANG_RULED_OUT
+                && self.top_confidence >= MIN_FOREIGN_CONFIDENCE_RULED_OUT)
     }
 }
 
@@ -192,6 +201,14 @@ mod tests {
             "Hola amigos, alguien me puede ayudar con este problema por favor?",
         ] {
             assert!(foreign_nl(t), "niet als vreemd herkend: {t}");
+        }
+    }
+
+    #[test]
+    fn short_simple_english_is_detected_even_for_resident_nicks() {
+        let d = |t: &str| detect(&clean_for_detection(t), Some(Language::Dutch)).unwrap();
+        for t in ["Hello how is it today", "Hello hou is it today"] {
+            assert!(d(t).is_confidently_foreign(Some(Language::Dutch), MIN_FOREIGN_CONFIDENCE_RESIDENT), "{t}");
         }
     }
 

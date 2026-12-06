@@ -834,12 +834,14 @@ impl Plugin for TranslatePlugin {
                 RULES:\n\
                 1. If the message is already written in {}, reply ONLY: NONE\n\
                 2. If the message is written in a foreign language (such as {}), translate it into {}.\n\
-                Output format strictly: [LANG] <translated text in {}>\n\
-                Example: [FR] Dit is een testzin.\n\
+                Output format strictly: [SRC] <translated text in {}>\n\
+                [SRC] is the 2-letter code of the language the ORIGINAL message was written in (for example EN, DE, FR), NEVER the code of {}.\n\
+                Example: the message \"Bonjour tout le monde\" gives: [FR] Hallo allemaal\n\
                 If the text is already in {}, output ONLY: NONE",
                 settings.language_name, settings.language_code,
                 settings.language_name,
                 detected_lang_hint, settings.language_name,
+                settings.language_name,
                 settings.language_name,
                 settings.language_name
             )
@@ -874,7 +876,12 @@ impl Plugin for TranslatePlugin {
                 None
             };
 
-            if let Some((tag, trans)) = parsed {
+            if let Some((mut tag, trans)) = parsed {
+                // Kleine modellen zetten soms de doeltaal tussen de haakjes ("[NL] ...") in plaats van de brontaal.
+                // De detector weet al zeker dat het bericht vreemd is, dus vertrouwen we die voor het label.
+                if tag.eq_ignore_ascii_case(&settings.language_code) && expected_lang_code != "AUTO" {
+                    tag = expected_lang_code.to_string();
+                }
                 // Als de vertaling niet leeg is en niet "NONE", en tag is niet de kanaaltaal:
                 let agrees = expected_lang_code == "AUTO" || tag.eq_ignore_ascii_case(expected_lang_code);
                 if !trans.is_empty()
@@ -1057,4 +1064,111 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod autotranslate_e2e {
+    use super::*;
+    use crate::ai::freetoken::FreeTokenClient;
+    use crate::ai::manager::AiManager;
+    use crate::ai::rag::RagSearcher;
+    use crate::config::Config;
+    use crate::plugins::{toggles, MessageEvent, PluginContext};
+    use crate::utils::error_log::ErrorLogger;
+    use crate::utils::quota::ApiQuotaGovernor;
+    use sqlx::sqlite::SqlitePoolOptions;
+    use std::sync::{Arc, RwLock};
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
+    async fn ctx(ai_url: &str) -> PluginContext {
+        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        sqlx::query("INSERT INTO channel_settings (channel, language, auto_translate) VALUES ('#test', 'NL', 1)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let config = Arc::new(
+            Config::load_from_str(
+                r##"
+                [general]
+                bot_owner_discord_id = 1
+                bot_owner_irc_nick = "BossNick"
+                [bridge]
+                [whatpulse]
+                team_name = "t"
+                api_url = "https://x"
+                [ai]
+                base_url = "http://127.0.0.1:9"
+                default_model = "m"
+                [moderation]
+                [open_meteo]
+                "##,
+            )
+            .unwrap(),
+        );
+        PluginContext {
+            db: pool.clone(),
+            http: reqwest::Client::new(),
+            ai_client: Arc::new(FreeTokenClient::new(ai_url.into(), "m".into(), 100, 0.1, None)),
+            ai_manager: Arc::new(AiManager::new("m".into(), 100000)),
+            rag: Arc::new(RagSearcher::new(pool.clone())),
+            config: config.clone(),
+            error_logger: Arc::new(ErrorLogger::new(10)),
+            locale: Arc::new(LocaleManager::load("locales", "nl")),
+            open_meteo_quota: Arc::new(ApiQuotaGovernor::new("t", 10, 10, 10)),
+            irc_raw_tx: None,
+            plugins_info: Arc::new(RwLock::new(Vec::new())),
+            toggles: Arc::new(toggles::PluginToggles::from_config(&config)),
+            discord_post_tx: None,
+        }
+    }
+
+    fn event(author: &str, content: &str) -> MessageEvent {
+        MessageEvent {
+            platform: "irc".into(),
+            channel: "#test".into(),
+            author: author.into(),
+            author_id: None,
+            content: content.into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn short_english_from_a_dutch_chatter_is_translated() {
+        std::env::remove_var("DEEPL_API_KEY");
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/chat/completions"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "choices": [{ "message": { "content": "[NL] Hallo, hoe gaat het vandaag" } }]
+            })))
+            .mount(&server)
+            .await;
+        let ctx = ctx(&server.uri()).await;
+        let plugin = TranslatePlugin::new();
+
+        // Grandmasg schrijft normaal Nederlands (dus een "vaste" Nederlandstalige nick) ...
+        for line in [
+            "dat werkt prima hoor, gewoon even opnieuw proberen",
+            "ik zie het in de logs staan van gisteren",
+            "ja dat klopt, de bridge doet het weer",
+            "zal ik het even voor je nakijken straks",
+            "het is vandaag een stuk rustiger in het kanaal",
+        ] {
+            assert!(plugin.on_message(&ctx, &event("Grandmasg", line)).await.unwrap().is_none(), "{line}");
+        }
+
+        // ... en schrijft dan twee korte Engelse zinnen.
+        let reply = plugin.on_message(&ctx, &event("Grandmasg", "Hello how is it today")).await.unwrap();
+        let reply = reply.expect("Engelse zin moet vertaald worden");
+        assert!(reply.contains("[EN ➔ NL]") && reply.contains("Hallo, hoe gaat het vandaag"), "{reply}");
+    }
+
+    #[tokio::test]
+    async fn dutch_stays_untouched() {
+        std::env::remove_var("DEEPL_API_KEY");
+        let ctx = ctx("http://127.0.0.1:9").await;
+        let plugin = TranslatePlugin::new();
+        let r = plugin.on_message(&ctx, &event("Grandmasg", "ben je al aangemeld bij Berkshire dan?")).await.unwrap();
+        assert!(r.is_none());
+    }
+}

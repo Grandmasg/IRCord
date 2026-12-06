@@ -1,6 +1,5 @@
 use super::{MessageEvent, Plugin, PluginContext};
 use async_trait::async_trait;
-use chrono::Datelike;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -71,22 +70,14 @@ impl Plugin for ReactionsPlugin {
             match category {
                 GreetingCategory::Morning => {
                     if self.check_and_set_cooldown(&msg.channel, "morning", 120) {
-                        let reply = if is_dutch {
-                            format!("Goedemorgen \x02{}\x02! ☕ Fijne dag gewenst!", msg.author)
-                        } else {
-                            format!("Good morning \x02{}\x02! ☕ Have a great day!", msg.author)
-                        };
-                        return Ok(Some(reply));
+                        let weekend = super::countdown::is_weekend(chrono::Local::now().naive_local());
+                        return Ok(Some(morning_reply(&msg.author, weekend, is_dutch)));
                     }
                 }
                 GreetingCategory::Evening => {
                     if self.check_and_set_cooldown(&msg.channel, "evening", 120) {
-                        let reply = if is_dutch {
-                            format!("Goedenavond \x02{}\x02! 🌆 Gezellige avond gewenst.", msg.author)
-                        } else {
-                            format!("Good evening \x02{}\x02! 🌆 Have a pleasant evening.", msg.author)
-                        };
-                        return Ok(Some(reply));
+                        let weekend = super::countdown::is_weekend(chrono::Local::now().naive_local());
+                        return Ok(Some(evening_reply(&msg.author, weekend, is_dutch)));
                     }
                 }
                 GreetingCategory::Night => {
@@ -196,7 +187,7 @@ impl Plugin for ReactionsPlugin {
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_millis() as usize;
-                return Ok(Some(super::countdown::weekend_message(chrono::Local::now().date_naive().weekday(), idx, is_dutch)));
+                return Ok(Some(super::countdown::weekend_message(chrono::Local::now().naive_local(), idx, is_dutch)));
             }
 
         // 8. Shrug: ¯\_(ツ)_/¯
@@ -207,6 +198,28 @@ impl Plugin for ReactionsPlugin {
 
         Ok(None)
     }
+}
+
+fn morning_reply(author: &str, weekend: bool, dutch: bool) -> String {
+    let wish = match (weekend, dutch) {
+        (true, true) => "Fijn weekend!",
+        (true, false) => "Have a great weekend!",
+        (false, true) => "Fijne dag gewenst!",
+        (false, false) => "Have a great day!",
+    };
+    let greeting = if dutch { "Goedemorgen" } else { "Good morning" };
+    format!("{} \x02{}\x02! ☕ {}", greeting, author, wish)
+}
+
+fn evening_reply(author: &str, weekend: bool, dutch: bool) -> String {
+    let wish = match (weekend, dutch) {
+        (true, true) => "Fijn weekend!",
+        (true, false) => "Have a great weekend!",
+        (false, true) => "Gezellige avond gewenst.",
+        (false, false) => "Have a pleasant evening.",
+    };
+    let greeting = if dutch { "Goedenavond" } else { "Good evening" };
+    format!("{} \x02{}\x02! 🌆 {}", greeting, author, wish)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -377,6 +390,14 @@ mod tests {
         // Different category or channel should succeed
         assert!(plugin.check_and_set_cooldown("#test", "evening", 60));
         assert!(plugin.check_and_set_cooldown("#other", "morning", 60));
+    }
+
+    #[test]
+    fn greeting_replies_wish_a_good_weekend() {
+        assert!(morning_reply("Huub", true, true).ends_with("Fijn weekend!"));
+        assert!(morning_reply("Huub", false, true).ends_with("Fijne dag gewenst!"));
+        assert!(evening_reply("Huub", true, false).ends_with("Have a great weekend!"));
+        assert!(evening_reply("Huub", false, true).ends_with("Gezellige avond gewenst."));
     }
 
     #[test]

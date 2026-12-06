@@ -1,6 +1,6 @@
 use super::{CommandEvent, Plugin, PluginContext};
 use async_trait::async_trait;
-use chrono::{Datelike, Local, NaiveDate, Weekday};
+use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, Timelike, Weekday};
 
 pub struct CountdownPlugin;
 
@@ -19,21 +19,32 @@ const WEEKEND_QUOTES_EN: [&str; 5] = [
     "Sleep > everything 💤",
 ];
 
-/// Antwoord op "is het al weekend?": zaterdag en zondag zijn weekend; anders het aantal dagen tot zaterdag.
+/// Het weekend begint vrijdag om 17:00 en loopt t/m zondag.
+pub fn is_weekend(now: NaiveDateTime) -> bool {
+    matches!(now.weekday(), Weekday::Sat | Weekday::Sun)
+        || (now.weekday() == Weekday::Fri && now.hour() >= 17)
+}
+
+/// Antwoord op "is het al weekend?".
 /// `quote_idx` kiest een spreuk (modulo het aantal spreuken) zodat de functie testbaar blijft.
-pub fn weekend_message(weekday: Weekday, quote_idx: usize, dutch: bool) -> String {
+pub fn weekend_message(now: NaiveDateTime, quote_idx: usize, dutch: bool) -> String {
     let quotes = if dutch { &WEEKEND_QUOTES_NL } else { &WEEKEND_QUOTES_EN };
     let quote = quotes[quote_idx % quotes.len()];
-    let days_to_saturday = 5 - weekday.num_days_from_monday() as i64; // ma=0 .. za=5, zo=6
-    let headline = match (weekday, dutch) {
-        (Weekday::Sat | Weekday::Sun, true) => "Ja! Het is weekend 😎".to_string(),
-        (Weekday::Sat | Weekday::Sun, false) => "Yes! It's the weekend 😎".to_string(),
-        (Weekday::Mon, true) => format!("Maandag-trauma 💀 nog {} dagen tot het weekend", days_to_saturday),
-        (Weekday::Mon, false) => format!("Monday trauma 💀 {} days until the weekend", days_to_saturday),
-        (_, true) if days_to_saturday == 1 => "Nee 😭 nog 1 dag: morgen is het zover!".to_string(),
-        (_, false) if days_to_saturday == 1 => "Not yet 😭 just 1 more day: tomorrow!".to_string(),
-        (_, true) => format!("Nee 😭 nog {} dagen tot het weekend", days_to_saturday),
-        (_, false) => format!("Not yet 😭 {} days until the weekend", days_to_saturday),
+    let weekday = now.weekday();
+    let days_to_friday = 4 - weekday.num_days_from_monday() as i64; // ma=0 .. vr=4
+    let headline = if is_weekend(now) {
+        if dutch { "Ja! Het is weekend 😎".to_string() } else { "Yes! It's the weekend 😎".to_string() }
+    } else {
+        match (days_to_friday, dutch) {
+            (0, true) => "Nog niet 😭 vandaag om 17:00 is het zover!".to_string(),
+            (0, false) => "Not yet 😭 today at 17:00!".to_string(),
+            (1, true) => "Nee 😭 morgen om 17:00 is het zover!".to_string(),
+            (1, false) => "Not yet 😭 tomorrow at 17:00!".to_string(),
+            (4, true) => "Maandag-trauma 💀 nog 4 dagen tot vrijdag 17:00".to_string(),
+            (4, false) => "Monday trauma 💀 4 days until Friday 17:00".to_string(),
+            (d, true) => format!("Nee 😭 nog {} dagen tot vrijdag 17:00", d),
+            (d, false) => format!("Not yet 😭 {} days until Friday 17:00", d),
+        }
     };
     format!("{} {}", headline, quote)
 }
@@ -151,7 +162,7 @@ impl Plugin for CountdownPlugin {
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis() as usize;
-            return Ok(Some(weekend_message(today.weekday(), idx, ctx.locale.is_dutch())));
+            return Ok(Some(weekend_message(now.naive_local(), idx, ctx.locale.is_dutch())));
         }
         let trigger = cmd.trigger.to_lowercase();
 
@@ -350,13 +361,17 @@ mod tests {
 
     #[test]
     fn weekend_messages() {
-        assert!(weekend_message(Weekday::Sat, 0, true).starts_with("Ja! Het is weekend"));
-        assert!(weekend_message(Weekday::Sun, 0, false).starts_with("Yes! It's the weekend"));
-        assert!(weekend_message(Weekday::Mon, 0, true).contains("nog 5 dagen"));
-        assert!(weekend_message(Weekday::Wed, 0, true).contains("nog 3 dagen"));
-        assert!(weekend_message(Weekday::Fri, 0, true).contains("morgen is het zover"));
-        assert!(weekend_message(Weekday::Fri, 0, false).contains("tomorrow"));
+        // 2026-11-23 is een maandag
+        let at = |day, hour, min| NaiveDate::from_ymd_opt(2026, 11, day).unwrap().and_hms_opt(hour, min, 0).unwrap();
+        assert!(weekend_message(at(23, 9, 0), 0, true).contains("nog 4 dagen"));
+        assert!(weekend_message(at(25, 9, 0), 0, true).contains("nog 2 dagen"));
+        assert!(weekend_message(at(26, 23, 0), 0, true).contains("morgen om 17:00"));
+        assert!(weekend_message(at(27, 16, 59), 0, true).contains("vandaag om 17:00"));
+        assert!(weekend_message(at(27, 16, 59), 0, false).contains("today at 17:00"));
+        assert!(weekend_message(at(27, 17, 0), 0, true).starts_with("Ja! Het is weekend"));
+        assert!(weekend_message(at(28, 0, 0), 0, true).starts_with("Ja! Het is weekend"));
+        assert!(weekend_message(at(29, 23, 59), 0, false).starts_with("Yes! It's the weekend"));
         // spreukindex valt netjes rond
-        assert_eq!(weekend_message(Weekday::Tue, 1, true), weekend_message(Weekday::Tue, 6, true));
+        assert_eq!(weekend_message(at(24, 9, 0), 1, true), weekend_message(at(24, 9, 0), 6, true));
     }
 }
