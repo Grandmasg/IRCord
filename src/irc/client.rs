@@ -87,7 +87,15 @@ pub fn stat_events(parts: &[&str], bot_nick: &str) -> Vec<StatEvent> {
     out
 }
 
+/// Zo lang niets ontvangen: zelf een PING sturen.
+const IDLE_PING: std::time::Duration = std::time::Duration::from_secs(60);
+/// Zo lang niets ontvangen (ook geen PONG): de verbinding is dood, opnieuw verbinden.
+const IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 pub struct IrcClient {
+    idle_ping: std::time::Duration,
+    idle_timeout: std::time::Duration,
     config: Arc<Config>,
     inbound_tx: Sender<BridgeMessage>,
     outbound_rx: Receiver<BridgeMessage>,
@@ -107,6 +115,8 @@ impl IrcClient {
         shutdown_token: CancellationToken,
     ) -> Self {
         Self {
+            idle_ping: IDLE_PING,
+            idle_timeout: IDLE_TIMEOUT,
             config,
             inbound_tx,
             outbound_rx,
@@ -158,7 +168,9 @@ impl IrcClient {
 
     async fn connect_and_loop(&mut self, server: &str, port: u16, nick: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let tls = super::tls::TlsSettings::from_env(port);
-        let stream = super::tls::connect(server, port, tls).await?;
+        let stream = tokio::time::timeout(CONNECT_TIMEOUT, super::tls::connect(server, port, tls))
+            .await
+            .map_err(|_| "time-out bij verbinden met de IRC-server")??;
         if tls.enabled && !tls.verify {
             warn!("IRC_TLS_VERIFY=false: de verbinding is versleuteld maar het servercertificaat wordt niet gecontroleerd.");
         }
@@ -196,6 +208,10 @@ impl IrcClient {
         // Laatst bekend kanaal per nick (voor QUIT-meldingen, die zelf geen kanaal bevatten)
         let mut nick_channels: std::collections::HashMap<String, String> = std::collections::HashMap::new();
 
+        // Watchdog: een stil weggevallen verbinding (router/NAT) geeft nooit een leesfout
+        let mut last_rx = tokio::time::Instant::now();
+        let mut ping_sent = false;
+
         loop {
             line_buf.clear();
 
@@ -206,6 +222,8 @@ impl IrcClient {
                     if bytes == 0 {
                         return Err("IRC Socket gesloten door remote host".into());
                     }
+                    last_rx = tokio::time::Instant::now();
+                    ping_sent = false;
 
                     let mut raw = line_buf.trim();
                     if raw.is_empty() {
@@ -479,6 +497,15 @@ impl IrcClient {
 
                 // Verlopen raid-mutes opheffen
                 _ = raid_tick.tick() => {
+                    let idle = last_rx.elapsed();
+                    if idle >= self.idle_timeout {
+                        return Err(format!("geen data van de IRC-server sinds {} seconden", idle.as_secs()).into());
+                    }
+                    if idle >= self.idle_ping && !ping_sent {
+                        writer.write_all(b"PING :ircord-keepalive\r\n").await?;
+                        ping_sent = true;
+                    }
+
                     let now = std::time::Instant::now();
                     let due: Vec<String> = unmute_at.iter().filter(|(_, t)| **t <= now).map(|(c, _)| c.clone()).collect();
                     for chan in due {
@@ -639,6 +666,32 @@ mod tests {
         token.cancel();
         read_until(&mut reader, "QUIT", &mut seen).await;
         assert!(client_task.await.unwrap().is_ok());
+    }
+
+    /// Een server die stilvalt zonder de socket te sluiten: eerst een PING, daarna opgeven (en dus herverbinden).
+    #[tokio::test]
+    async fn silent_server_is_pinged_and_then_dropped() {
+        std::env::remove_var("IRC_SASL_PASS");
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let (inbound_tx, _inbound_rx) = mpsc::channel(16);
+        let (_out_tx, out_rx) = mpsc::channel(16);
+        let (_raw_tx, raw_rx) = mpsc::channel(16);
+        let cfg = Arc::new(crate::config::test_config("", ""));
+        let mut client = IrcClient::new(cfg, inbound_tx, out_rx, raw_rx, None, CancellationToken::new());
+        client.idle_ping = std::time::Duration::from_secs(1);
+        client.idle_timeout = std::time::Duration::from_secs(3);
+        let client_task = tokio::spawn(async move { client.connect_and_loop("127.0.0.1", port, "Monkeybot").await });
+
+        let (sock, _) = listener.accept().await.unwrap();
+        let (r, _w) = sock.into_split(); // open houden, maar nooit iets sturen
+        let mut reader = BufReader::new(r);
+        let mut seen = Vec::new();
+        read_until(&mut reader, "PING :ircord-keepalive", &mut seen).await;
+
+        let result = tokio::time::timeout(std::time::Duration::from_secs(10), client_task).await.expect("client bleef hangen").unwrap();
+        assert!(result.unwrap_err().to_string().contains("geen data"));
     }
 
     #[test]
